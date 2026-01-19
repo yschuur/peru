@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Peru Reis 2026 Interactief</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- SortableJS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; }
+        #map { height: 100%; width: 100%; z-index: 1; }
+        .sidebar { z-index: 1000; }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+        /* Slider styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            background: #e2e8f0;
+            border-radius: 5px;
+            outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #D94632;
+            cursor: pointer;
+            border: 2px solid white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.1);
+        }
+
+        /* Edit Mode Styles */
+        .editable-item {
+            cursor: grab;
+            transition: all 0.2s;
+        }
+        .editable-item:active {
+            cursor: grabbing;
+        }
+        .ghost {
+            opacity: 0.5;
+            background: #f1f5f9;
+        }
+        [contenteditable="true"]:hover {
+            background-color: #fff7ed;
+            outline: 1px dashed #fdba74;
+            border-radius: 4px;
+            padding: 2px;
+        }
+        [contenteditable="true"]:focus {
+            background-color: white;
+            outline: 2px solid #fb923c;
+            border-radius: 4px;
+            padding: 4px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen w-screen overflow-hidden flex flex-col md:flex-row">
+
+    <!-- Sidebar / Control Panel -->
+    <div class="sidebar w-full md:w-[450px] bg-white shadow-2xl flex flex-col h-[45vh] md:h-full relative z-20 border-r border-gray-200">
+        <!-- Header -->
+        <div class="p-5 bg-gradient-to-r from-slate-800 to-slate-900 text-white shadow-md shrink-0">
+            <div class="flex justify-between items-start">
+                <div>
+                    <h1 class="text-2xl font-bold flex items-center gap-2">
+                        🇵🇪 Peru Planner
+                    </h1>
+                    <p class="text-slate-300 text-xs mt-1">7 mei - 27 mei 2026</p>
+                </div>
+                <button id="editToggleBtn" onclick="toggleEditMode()" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-full transition-colors border border-slate-600 flex items-center gap-1">
+                    <span id="editIcon">✏️</span> <span id="editText">Bewerk Reis</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Controls (Slider) - Alleen zichtbaar in View Mode -->
+        <div id="controlsContainer" class="p-5 border-b border-gray-100 bg-gray-50 shrink-0 transition-all duration-300">
+            <div class="flex justify-between items-center mb-3">
+                <label for="daySlider" class="font-bold text-gray-700 text-sm">Tijdlijn</label>
+                <span id="dayDisplay" class="bg-orange-100 text-orange-800 text-xs font-bold px-3 py-1 rounded-full border border-orange-200">Dag 1</span>
+            </div>
+            <input type="range" min="1" max="21" value="1" id="daySlider" class="w-full">
+            <div class="flex justify-between text-[10px] text-gray-400 mt-2 font-medium uppercase tracking-wider">
+                <span>Start</span>
+                <span>Einde</span>
+            </div>
+        </div>
+
+        <!-- Content Area -->
+        <div id="contentArea" class="flex-1 overflow-y-auto bg-white relative">
+            <!-- View Mode Content -->
+            <div id="viewPanel" class="p-6 transition-opacity duration-300">
+                <!-- Wordt gevuld door JS -->
+            </div>
+
+            <!-- Edit Mode List (Verborgen standaard) -->
+            <div id="editList" class="hidden p-2 space-y-2 bg-gray-50 min-h-full">
+                <div class="text-center p-4 text-sm text-gray-500 bg-yellow-50 border border-yellow-200 rounded mb-2">
+                    💡 <strong>Tip:</strong> Sleep de blokken om de volgorde te wijzigen. Klik op tekst om te wijzigen.
+                </div>
+                <div id="sortableList" class="pb-10">
+                    <!-- Lijst items komen hier -->
+                </div>
+            </div>
+        </div>
+        
+        <!-- Legend / Footer -->
+        <div class="p-3 border-t border-gray-100 bg-white text-[10px] text-gray-400 flex justify-between items-center shrink-0">
+            <div class="flex gap-3">
+                <span class="flex items-center gap-1"><div class="w-2 h-2 bg-blue-500 rounded-full"></div> Vlucht</span>
+                <span class="flex items-center gap-1"><div class="w-2 h-2 bg-green-500 rounded-full"></div> Bus</span>
+                <span class="flex items-center gap-1"><div class="w-2 h-2 bg-red-500 rounded-full"></div> Trek</span>
+            </div>
+            <button onclick="resetData()" class="text-red-400 hover:text-red-600 underline">Reset</button>
+        </div>
+    </div>
+
+    <!-- Map Container -->
+    <div class="flex-1 relative h-[55vh] md:h-full z-10 bg-slate-100">
+        <div id="map"></div>
+    </div>
+
+    <script>
+        // --- 1. DATA & CONFIGURATIE ---
+        
+        const LOCATIONS = {
+            "Lima": {lat: -12.0464, lon: -77.0428},
+            "Paracas": {lat: -13.8378, lon: -76.2497},
+            "Huacachina": {lat: -14.0875, lon: -75.7626},
+            "Arequipa": {lat: -16.4090, lon: -71.5375},
+            "Colca Canyon": {lat: -15.6025, lon: -71.6025},
+            "Cusco": {lat: -13.5320, lon: -71.9675},
+            "Ollantaytambo": {lat: -13.2592, lon: -72.2632},
+            "Machu Picchu": {lat: -13.1631, lon: -72.5450},
+            "Puerto Maldonado": {lat: -12.5909, lon: -69.1891},
+            "Vinicunca": {lat: -13.8694, lon: -71.3030},
+            "Huis": {lat: -12.02, lon: -77.11} // Placeholder near airport
+        };
+
+        const DEFAULT_ITINERARY = [
+            // DEEL 1: Start & Arequipa (Samengevoegd)
+            {id: 1, locatie: "Lima", type: "Aankomst", icon: "🛬", beschrijving: "Aankomst in Lima. Rustig bijkomen.", transport: null},
+            {id: 2, locatie: "Arequipa", type: "Vlucht & Stad", icon: "🏙️", beschrijving: "Ochtendvlucht naar Arequipa. 's Middags Santa Catalina klooster en Plaza de Armas bezoeken.", transport: "flight"},
+            {id: 3, locatie: "Colca Canyon", type: "Tour", icon: "🚐", beschrijving: "Start 2-daagse tour. Via bergpassen (4900m) naar de vallei.", transport: "bus"},
+            {id: 4, locatie: "Arequipa", type: "Tour", icon: "🦅", beschrijving: "Condors kijken bij Cruz del Condor. Middagrit terug naar Arequipa.", transport: "bus"},
+            
+            // DEEL 2: Amazone
+            {id: 5, locatie: "Puerto Maldonado", type: "Vlucht", icon: "🦜", beschrijving: "Vlucht naar de Amazone (via Cusco). Boottocht naar lodge.", transport: "flight"},
+            {id: 6, locatie: "Puerto Maldonado", type: "Jungle", icon: "🐒", beschrijving: "Expeditie: Sandoval Lake, apen, otters en kaaimannen.", transport: null},
+            {id: 7, locatie: "Puerto Maldonado", type: "Jungle", icon: "🌿", beschrijving: "Ochtendactiviteit en genieten van de jungle geluiden.", transport: null},
+            
+            // DEEL 3: Cusco & Inca Jungle Trek
+            {id: 8, locatie: "Cusco", type: "Vlucht", icon: "✈️", beschrijving: "Vlucht van de jungle naar Cusco. Acclimatiseren op 3400m.", transport: "flight"},
+            {id: 9, locatie: "Ollantaytambo", type: "Tour", icon: "🏰", beschrijving: "Sacred Valley Tour. Slapen in Ollantaytambo (startpunt trail).", transport: "bus"},
+            {id: 10, locatie: "Machu Picchu", type: "Inca Jungle Trek", icon: "🚴", beschrijving: "Inca Jungle Dag 1: Downhill mountainbiken naar Santa Maria.", transport: "trek"}, 
+            {id: 11, locatie: "Machu Picchu", type: "Inca Jungle Trek", icon: "🥾", beschrijving: "Inca Jungle Dag 2: Hiken langs de rivier en koffieplantages.", transport: null},
+            {id: 12, locatie: "Machu Picchu", type: "Inca Jungle Trek", icon: "🚣", beschrijving: "Inca Jungle Dag 3: Hiken, Raften en Tokkelen (Zipline).", transport: null},
+            {id: 13, locatie: "Cusco", type: "Trekking", icon: "🛤️", beschrijving: "Machu Picchu Tour & Terugreis naar Cusco.", transport: "bus"},
+            
+            // DEEL 4: Afsluiting & Kust
+            {id: 14, locatie: "Cusco", type: "Rust", icon: "💆", beschrijving: "Welverdiende rustdag in Cusco. Massage en lekker eten.", transport: null},
+            {id: 15, locatie: "Vinicunca", type: "Tour", icon: "🌈", beschrijving: "Dagtour naar Rainbow Mountain (5200m).", transport: "bus"},
+            {id: 16, locatie: "Lima", type: "Vlucht", icon: "🛬", beschrijving: "Vlucht van Cusco naar Lima.", transport: "flight"},
+            {id: 17, locatie: "Paracas", type: "Bus", icon: "🚌", beschrijving: "Bus Lima -> Paracas ($10, 4u). 's Middags Islas Ballestas.", transport: "bus"},
+            {id: 18, locatie: "Huacachina", type: "Bus", icon: "🏜️", beschrijving: "Transfer naar Huacachina. Buggy tour & sandboarding.", transport: "bus"},
+            {id: 19, locatie: "Lima", type: "Bus", icon: "🍽️", beschrijving: "Bus terug naar Lima.", transport: "bus"},
+            {id: 20, locatie: "Lima", type: "Vrije Dag", icon: "🏙️", beschrijving: "Extra vrije dag in Lima. Bezoek Larco Museum of food tour.", transport: null},
+            {id: 21, locatie: "Huis", type: "Vertrek", icon: "👋", beschrijving: "Transfer naar de luchthaven en terugvlucht.", transport: null},
+        ];
+
+        let itinerary = JSON.parse(JSON.stringify(DEFAULT_ITINERARY));
+        let isEditMode = false;
+        
+        const COLORS = { "flight": "#3B82F6", "bus": "#22C55E", "trek": "#EF4444" };
+
+        // --- 2. KAART SETUP ---
+        const map = L.map('map', {zoomControl: false}).setView([-12.0464, -77.0428], 5);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap',
+            maxZoom: 19
+        }).addTo(map);
+        L.control.zoom({ position: 'topright' }).addTo(map);
+
+        let mapLayers = [];
+
+        // --- 3. LOGICA ---
+
+        function calculateDate(dayIndex) {
+            const start = new Date(2026, 4, 7); // 7 Mei (Maand is 0-geindexeerd)
+            start.setDate(start.getDate() + dayIndex);
+            return start.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' });
+        }
+
+        function clearMap() {
+            mapLayers.forEach(l => map.removeLayer(l));
+            mapLayers = [];
+        }
+
+        // Teken dynamische route gebaseerd op huidige lijst volgorde
+        function renderRouteOnMap(highlightIndex = -1) {
+            clearMap();
+            let points = [];
+            let lastLoc = null;
+
+            itinerary.forEach((item, index) => {
+                if(!LOCATIONS[item.locatie]) return;
+                const loc = LOCATIONS[item.locatie];
+                const isHighlighted = (index === highlightIndex);
+
+                // Teken Punt
+                const circle = L.circleMarker([loc.lat, loc.lon], {
+                    radius: isHighlighted ? 12 : 6,
+                    fillColor: isHighlighted ? "#D94632" : "#64748b",
+                    color: "#fff",
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: isHighlighted ? 1 : 0.6
+                }).addTo(map);
+                
+                if(isHighlighted) circle.bindPopup(`<b>${item.locatie}</b>`).openPopup();
+                mapLayers.push(circle);
+
+                // Teken Lijn vanaf vorige punt
+                if (lastLoc && item.transport) {
+                    const line = L.polyline([lastLoc, [loc.lat, loc.lon]], {
+                        color: COLORS[item.transport] || "#64748b",
+                        weight: isHighlighted ? 5 : 3,
+                        opacity: isHighlighted ? 1 : 0.6,
+                        dashArray: item.transport === 'flight' ? '5, 10' : null
+                    }).addTo(map);
+                    mapLayers.push(line);
+                }
+                
+                lastLoc = [loc.lat, loc.lon];
+                points.push([loc.lat, loc.lon]);
+            });
+
+            // Zoom logica - VERBETERDE VERSIE VOOR STABILITEIT
+            if(highlightIndex > -1) {
+                // Zoek direct de locatie op van het huidige item
+                const item = itinerary[highlightIndex];
+                if (item && LOCATIONS[item.locatie]) {
+                    const loc = LOCATIONS[item.locatie];
+                    map.flyTo([loc.lat, loc.lon], 8, {duration: 1.0});
+                }
+            } else if (points.length > 0) {
+                 map.fitBounds(L.latLngBounds(points), {padding: [50, 50]});
+            }
+        }
+
+        function updateViewPanel(index) {
+            const item = itinerary[index];
+            const dateStr = calculateDate(index);
+            const panel = document.getElementById('viewPanel');
+            const dayDisplay = document.getElementById('dayDisplay');
+
+            dayDisplay.innerText = `Dag ${index + 1}`;
+            
+            panel.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="flex justify-between items-end mb-1">
+                         <h2 class="text-3xl font-bold text-slate-800">${dateStr}</h2>
+                    </div>
+                    
+                    <div class="text-lg text-orange-600 font-bold mb-6 flex items-center gap-3 bg-orange-50 p-3 rounded-lg border border-orange-100">
+                        <span class="text-3xl">${item.icon}</span> ${item.locatie}
+                        <span class="text-xs text-orange-400 font-normal ml-auto border border-orange-200 px-2 py-1 rounded bg-white">${item.type}</span>
+                    </div>
+                    
+                    <div class="prose prose-slate text-slate-600 leading-relaxed mb-6">
+                        <p class="text-lg">${item.beschrijving}</p>
+                    </div>
+
+                    ${item.transport ? `
+                    <div class="flex items-center gap-3 text-sm text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                        <div class="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-sm" style="background:${COLORS[item.transport]}">
+                           ${item.transport === 'flight' ? '✈️' : item.transport === 'bus' ? '🚌' : '🥾'}
+                        </div>
+                        <div>
+                            <p class="font-bold text-slate-700">Reis naar ${item.locatie}</p>
+                            <p class="text-xs">Type Vervoer: ${item.transport.toUpperCase()}</p>
+                        </div>
+                    </div>` : ''}
+                </div>
+            `;
+            
+            renderRouteOnMap(index);
+        }
+
+        function renderEditList() {
+            const list = document.getElementById('sortableList');
+            list.innerHTML = '';
+            
+            itinerary.forEach((item, index) => {
+                const li = document.createElement('div');
+                li.className = "editable-item bg-white p-3 rounded-lg border border-gray-200 shadow-sm hover:shadow-md flex items-start gap-3 group";
+                li.setAttribute('data-id', index);
+                
+                li.innerHTML = `
+                    <div class="mt-1 text-gray-400 cursor-grab active:cursor-grabbing">⋮⋮</div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-xs font-bold text-slate-400">Dag ${index + 1}</span>
+                            <span class="text-xs bg-gray-100 px-1.5 rounded text-gray-500">${item.type}</span>
+                        </div>
+                        <div class="font-bold text-slate-800 mb-1" contenteditable="true" onblur="updateData(${index}, 'locatie', this.innerText)">${item.locatie}</div>
+                        <div class="text-sm text-slate-500" contenteditable="true" onblur="updateData(${index}, 'beschrijving', this.innerText)">${item.beschrijving}</div>
+                    </div>
+                `;
+                list.appendChild(li);
+            });
+        }
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            
+            const viewPanel = document.getElementById('viewPanel');
+            const editList = document.getElementById('editList');
+            const controls = document.getElementById('controlsContainer');
+            const btnText = document.getElementById('editText');
+            const btnIcon = document.getElementById('editIcon');
+            const slider = document.getElementById('daySlider');
+
+            if (isEditMode) {
+                // Wissel naar Bewerk Modus
+                viewPanel.classList.add('hidden');
+                editList.classList.remove('hidden');
+                controls.classList.add('opacity-50', 'pointer-events-none');
+                btnText.innerText = "Bekijk Reis";
+                btnIcon.innerText = "👁️";
+                renderEditList();
+                renderRouteOnMap(-1); // Toon hele kaart
+            } else {
+                // Wissel naar Bekijk Modus
+                viewPanel.classList.remove('hidden');
+                editList.classList.add('hidden');
+                controls.classList.remove('opacity-50', 'pointer-events-none');
+                btnText.innerText = "Bewerk Reis";
+                btnIcon.innerText = "✏️";
+                
+                // Update slider max
+                slider.max = itinerary.length;
+                updateViewPanel(parseInt(slider.value) - 1);
+            }
+        }
+
+        // --- 4. DATA UPDATES ---
+
+        function updateData(index, field, value) {
+            itinerary[index][field] = value;
+        }
+
+        function resetData() {
+            if(confirm("Wil je de reis terugzetten naar het origineel?")) {
+                itinerary = JSON.parse(JSON.stringify(DEFAULT_ITINERARY));
+                if(isEditMode) renderEditList();
+                renderRouteOnMap();
+                if(!isEditMode) updateViewPanel(0);
+            }
+        }
+
+        // --- 5. INITIALISATIE & EVENTS ---
+
+        // Slider Input
+        const slider = document.getElementById('daySlider');
+        slider.addEventListener('input', (e) => {
+            if(!isEditMode) updateViewPanel(parseInt(e.target.value) - 1);
+        });
+
+        // Sortable JS Init
+        new Sortable(document.getElementById('sortableList'), {
+            animation: 150,
+            ghostClass: 'ghost',
+            handle: '.editable-item', // Whole item draggable
+            onEnd: function (evt) {
+                const itemEl = evt.item;
+                const newIndex = evt.newIndex;
+                const oldIndex = evt.oldIndex;
+                
+                // Array move logic
+                if (newIndex !== oldIndex) {
+                    const item = itinerary.splice(oldIndex, 1)[0];
+                    itinerary.splice(newIndex, 0, item);
+                    
+                    // Re-render list numbers
+                    renderEditList();
+                    renderRouteOnMap(-1);
+                }
+            },
+        });
+
+        // Start
+        updateViewPanel(0);
+
+    </script>
+</body>
+</html>
